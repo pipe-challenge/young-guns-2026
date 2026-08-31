@@ -1,7 +1,9 @@
 import threading
 from concurrent.futures import ThreadPoolExecutor
 
-from ledger import CreditLedger
+import pytest
+
+from ledger import CreditLedger, InvalidCreditError
 
 
 def test_applies_credit_once(ledger):
@@ -97,3 +99,41 @@ def test_different_events_in_parallel_all_get_credited(database_path):
 
     # the first worker needs to see the credits applied by the other three
     assert workers[0].balance("acc-1") == len(event_ids) * amount_cents
+
+
+INVALID_EVENTS = [
+    pytest.param("", "acc-1", 1000, id="empty-event_id"),
+    pytest.param("evt-1", "", 1000, id="empty-account_id"),
+    pytest.param("evt-1", "acc-1", None, id="empty-amount_cents"),
+    pytest.param("evt-1", "acc-1", 0, id="zero-amount_cents"),
+    pytest.param("evt-1", "acc-1", -1000, id="negative-amount_cents"),
+]
+
+
+@pytest.mark.parametrize("event_id, account_id, amount_cents", INVALID_EVENTS)
+def test_invalid_event_raises(ledger, event_id, account_id, amount_cents):
+    with pytest.raises(InvalidCreditError):
+        ledger.apply_credit(event_id, account_id, amount_cents)
+
+
+@pytest.mark.parametrize("event_id, account_id, amount_cents", INVALID_EVENTS)
+def test_invalid_event_does_not_change_balance(
+    ledger, event_id, account_id, amount_cents
+):
+    ledger.apply_credit("evt-previous", "acc-1", 500)
+
+    with pytest.raises(InvalidCreditError):
+        ledger.apply_credit(event_id, account_id, amount_cents)
+
+    assert ledger.balance("acc-1") == 500
+
+
+def test_rejected_event_id_can_be_used_again(ledger):
+    with pytest.raises(InvalidCreditError):
+        ledger.apply_credit("evt-1", "acc-1", -1000)
+
+    # the rejected event must not have been stored: the same id is still new
+    result = ledger.apply_credit("evt-1", "acc-1", 1000)
+
+    assert result.applied is True
+    assert ledger.balance("acc-1") == 1000
