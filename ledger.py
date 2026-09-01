@@ -55,6 +55,8 @@ class CreditLedger:
         account_id: str,
         amount_cents: int,
     ) -> CreditResult:
+        self._validate(event_id, account_id, amount_cents)
+
         with self._transaction() as conn:
             # the primary key of applied_events determines duplicates: 
             # OR IGNORE does not insert or raise an error on a retry, 
@@ -88,6 +90,33 @@ class CreditLedger:
     def balance(self, account_id: str) -> int:
         with self._transaction() as conn:
             return self._balance(conn, account_id)
+
+    @staticmethod
+    def _validate(event_id: str, account_id: str, amount_cents: int) -> None:
+        for field_name, value in (("event_id", event_id), ("account_id", account_id)):
+            if not isinstance(value, str) or not value.strip():
+                raise InvalidCreditError(
+                    f"{field_name} must be a non-empty string,"
+                    f" got {value!r}"
+                )
+
+        if amount_cents is None:
+            raise InvalidCreditError(
+                "amount_cents is required and must be a positive number of"
+                " cents, got None"
+            )
+
+        if not isinstance(amount_cents, int):
+            raise InvalidCreditError(
+                "amount_cents must be an integer number of cents, got"
+                f" {type(amount_cents).__name__} {amount_cents!r}"
+            )
+
+        if amount_cents <= 0:
+            raise InvalidCreditError(
+                "amount_cents must be greater than zero, got"
+                f" {amount_cents}"
+            )
 
     @staticmethod
     def _balance(conn: sqlite3.Connection, account_id: str) -> int:
