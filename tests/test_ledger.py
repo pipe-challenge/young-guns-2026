@@ -149,3 +149,45 @@ def test_rejected_event_id_can_be_used_later(ledger):
     assert result.balance_cents == 1000
     assert ledger.balance("acc-1") == 1000
 
+
+def test_full_scenario_walks_the_whole_contract(ledger):
+    """Cenário ponta a ponta: crédito, duplicata entre contas, rejeição e reuso."""
+    # 1 e 2: event_id novo credita.
+    assert ledger.apply_credit("evg-1", "accg-1", 200).applied is True
+    assert ledger.apply_credit("evg-2", "accg-2", 500).applied is True
+
+    # 3: evg-1 repetido. A duplicata é do evento, não do par evento/conta:
+    # apontar para outra conta e outro valor não torna o evento novo.
+    duplicate = ledger.apply_credit("evg-1", "accg-3", 50)
+    assert duplicate.applied is False
+    assert duplicate.balance_cents == 0
+
+    # 4: event_id novo numa conta que já tem saldo.
+    assert ledger.apply_credit("evg-3", "accg-1", 300).applied is True
+
+    assert ledger.balance("accg-1") == 500
+    assert ledger.balance("accg-2") == 500
+    assert ledger.balance("accg-3") == 0
+
+    # 5 e 6: evento inválido levanta e não grava nada.
+    for amount_cents in (-100, 0):
+        with pytest.raises(InvalidCreditError):
+            ledger.apply_credit("evg-4", "accg-1", amount_cents)
+
+    # 7: evento novo depois das rejeições. As recusas do passo anterior não
+    # podem ter deixado a conta num estado que impeça o próximo crédito.
+    assert ledger.apply_credit("evg-5", "accg-1", 300).applied is True
+
+    assert ledger.balance("accg-1") == 800
+    assert ledger.balance("accg-2") == 500
+    assert ledger.balance("accg-3") == 0
+
+    # 8: evg-4 foi recusado duas vezes, nunca chegou a applied_events,
+    # então o event_id continua disponível para um evento válido.
+    result = ledger.apply_credit("evg-4", "accg-3", 1000)
+    assert result.applied is True
+    assert result.balance_cents == 1000
+
+    assert ledger.balance("accg-1") == 800
+    assert ledger.balance("accg-2") == 500
+    assert ledger.balance("accg-3") == 1000
