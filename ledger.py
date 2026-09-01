@@ -56,6 +56,8 @@ class CreditLedger:
         account_id: str,
         amount_cents: int,
     ) -> CreditResult:
+        _validate(event_id, account_id, amount_cents)
+
         if event_id in self._processed_event_ids:
             return CreditResult(applied=False, balance_cents=self.balance(account_id))
 
@@ -88,3 +90,20 @@ class CreditLedger:
             ).fetchone()
 
         return row[0] if row else 0
+
+
+def _validate(event_id: str, account_id: str, amount_cents: int) -> None:
+    """Recusa o evento antes de tocar no banco: nada é gravado e o event_id
+    continua livre para um evento válido no futuro."""
+    if _is_blank(event_id):
+        raise InvalidCreditError("event_id não pode ser vazio")
+    if _is_blank(account_id):
+        raise InvalidCreditError("account_id não pode ser vazio")
+    if amount_cents <= 0:
+        raise InvalidCreditError(
+            f"amount_cents precisa ser maior que zero, recebido: {amount_cents}"
+        )
+
+
+def _is_blank(text: str) -> bool:
+    return not text or not text.strip()
