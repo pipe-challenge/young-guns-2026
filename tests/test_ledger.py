@@ -1,6 +1,8 @@
 import threading
 
-from ledger import CreditLedger, CreditResult
+import pytest
+
+from ledger import CreditLedger, CreditResult, InvalidCreditError
 
 
 def test_applies_credit_once(ledger):
@@ -101,3 +103,24 @@ def test_concurrent_instances_same_database_credit_once(database_path):
     assert applied_count == 1
     final = CreditLedger(database_path)
     assert final.balance("acc-1") == 1000
+
+
+def test_invalid_input_raises_and_changes_nothing(database_path):
+    """Item 5 do README: input inválido levanta InvalidCreditError."""
+    ledger = CreditLedger(database_path)
+
+    with pytest.raises(InvalidCreditError):
+        ledger.apply_credit("", "acc-1", 1000)
+    with pytest.raises(InvalidCreditError):
+        ledger.apply_credit("evt-1", "", 1000)
+    with pytest.raises(InvalidCreditError):
+        ledger.apply_credit("evt-1", "acc-1", 0)
+    with pytest.raises(InvalidCreditError):
+        ledger.apply_credit("evt-1", "acc-1", -500)
+
+    assert ledger.balance("acc-1") == 0
+
+    # event_id recusado ainda pode ser usado num evento válido depois.
+    result = ledger.apply_credit("evt-1", "acc-1", 1000)
+    assert result.applied is True
+    assert result.balance_cents == 1000
