@@ -34,6 +34,16 @@ class CreditResult:
     balance_cents: int
 
 
+def _validate(event_id: str, account_id: str, amount_cents: int) -> None:
+    """Levanta InvalidCreditError se o evento não for válido."""
+    if not event_id:
+        raise InvalidCreditError("event_id é obrigatório")
+    if not account_id:
+        raise InvalidCreditError("account_id é obrigatório")
+    if amount_cents <= 0:
+        raise InvalidCreditError("amount_cents deve ser maior que zero")
+
+
 class CreditLedger:
     def __init__(self, database_path: str):
         self._database_path = database_path
@@ -56,6 +66,8 @@ class CreditLedger:
         account_id: str,
         amount_cents: int,
     ) -> CreditResult:
+        _validate(event_id, account_id, amount_cents)
+
         if event_id in self._processed_event_ids:
             return CreditResult(applied=False, balance_cents=self.balance(account_id))
 
