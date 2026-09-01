@@ -124,3 +124,30 @@ def test_invalid_input_raises_and_changes_nothing(database_path):
     result = ledger.apply_credit("evt-1", "acc-1", 1000)
     assert result.applied is True
     assert result.balance_cents == 1000
+
+
+def test_distinct_events_concurrent_both_credit(ledger):
+    """Item 6 do README: eventos distintos em paralelo => os dois creditam."""
+    threads = 8
+    barrier = threading.Barrier(threads)
+    lock = threading.Lock()
+    applied_count = 0
+
+    def worker(index):
+        nonlocal applied_count
+        barrier.wait()
+        result = ledger.apply_credit(f"evt-{index}", "acc-1", 100)
+        with lock:
+            if result.applied:
+                applied_count += 1
+
+    runners = [
+        threading.Thread(target=worker, args=(i,)) for i in range(threads)
+    ]
+    for t in runners:
+        t.start()
+    for t in runners:
+        t.join()
+
+    assert applied_count == threads
+    assert ledger.balance("acc-1") == 100 * threads
