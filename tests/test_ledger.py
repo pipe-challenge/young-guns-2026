@@ -69,3 +69,35 @@ def test_concurrent_duplicate_threads_credit_once(ledger):
 
     assert sum(1 for r in results if r.applied) == 1
     assert ledger.balance("acc-1") == 1000
+
+
+def test_concurrent_instances_same_database_credit_once(database_path):
+    """Item 4 do README: 2 instâncias no mesmo arquivo => 1 crédito."""
+    instances = 4
+    ledger_a = CreditLedger(database_path)
+    ledger_b = CreditLedger(database_path)
+    ledgers = [ledger_a, ledger_b] * (instances // 2)
+    barrier = threading.Barrier(instances)
+    lock = threading.Lock()
+    applied_count = 0
+
+    def worker(ledger):
+        nonlocal applied_count
+        barrier.wait()
+        result = ledger.apply_credit("evt-multi", "acc-1", 1000)
+        with lock:
+            if result.applied:
+                applied_count += 1
+
+    runners = [
+        threading.Thread(target=worker, args=(ledgers[i],))
+        for i in range(instances)
+    ]
+    for t in runners:
+        t.start()
+    for t in runners:
+        t.join()
+
+    assert applied_count == 1
+    final = CreditLedger(database_path)
+    assert final.balance("acc-1") == 1000
