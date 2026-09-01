@@ -5,7 +5,7 @@ entrega única: o mesmo evento pode chegar mais de uma vez, inclusive em paralel
 """
 
 import sqlite3
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from dataclasses import dataclass
 
 # event_id é PRIMARY KEY: o próprio banco recusa o mesmo evento duas vezes.
@@ -40,17 +40,34 @@ class CreditResult:
 class CreditLedger:
     def __init__(self, database_path: str):
         self._database_path = database_path
-        with self._transaction() as conn:
+        with closing(self._connect()) as conn:
             conn.executescript(SCHEMA)
+
+    def _connect(self) -> sqlite3.Connection:
+        # isolation_level=None desliga o controle automático de transação do
+        # módulo sqlite3: quem abre e fecha transação é _transaction, explicitamente.
+        return sqlite3.connect(
+            self._database_path,
+            timeout=DATABASE_TIMEOUT_SECONDS,
+            isolation_level=None,
+        )
 
     @contextmanager
     def _transaction(self):
-        conn = sqlite3.connect(self._database_path, timeout=DATABASE_TIMEOUT_SECONDS)
-        try:
-            with conn:
+        """Transação de escrita: só uma por vez, mesmo entre threads e processos.
+
+        BEGIN IMMEDIATE pega o lock de escrita do arquivo já na abertura. Quem
+        chegar junto espera na fila (até DATABASE_TIMEOUT_SECONDS) e só entra
+        depois do COMMIT, já enxergando o evento que acabou de ser gravado.
+        """
+        with closing(self._connect()) as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            try:
                 yield conn
-        finally:
-            conn.close()
+                conn.commit()
+            except BaseException:
+                conn.rollback()
+                raise
 
     def apply_credit(
         self,
@@ -87,7 +104,8 @@ class CreditLedger:
             return CreditResult(applied=True, balance_cents=_balance(conn, account_id))
 
     def balance(self, account_id: str) -> int:
-        with self._transaction() as conn:
+        # Leitura simples: não precisa disputar o lock de escrita.
+        with closing(self._connect()) as conn:
             return _balance(conn, account_id)
 
 
