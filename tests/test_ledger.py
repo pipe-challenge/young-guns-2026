@@ -93,4 +93,11 @@ def test_event_id_free_after_rejection(ledger):
     assert result.applied is True
     assert ledger.balance("acc-1") == 1000
 
-    
+def test_duplicate_event_with_different_account_is_still_rejected(ledger):
+    first_event = ledger.apply_credit("evt-1", "acc-1", 1000)
+    secont_event = ledger.apply_credit("evt-1", "acc-2", 500)
+
+    assert first_event.applied is True
+    assert secont_event.applied is False
+    assert ledger.balance("acc-1") == 1000
+    assert ledger.balance("acc-2") == 0
