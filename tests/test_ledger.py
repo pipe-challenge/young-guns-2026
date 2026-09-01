@@ -1,5 +1,5 @@
 from ledger import CreditLedger
-
+import threading
 
 def test_applies_credit_once(ledger):
     result = ledger.apply_credit("evt-1", "acc-1", 1000)
@@ -44,3 +44,26 @@ def test_duplicate_event_is_ignored_after_restart(database_path):
 
 def test_unknown_account_has_zero_balance(ledger):
     assert ledger.balance("acc-inexistente") == 0
+
+def test_same_event_from_multiple_threads_credits_once(ledger):
+    threads = 5
+    barrier = threading.Barrier(threads)
+    responses = []
+
+    def try_aplly():
+        barrier.wait()
+        results = ledger.apply_credit("evt-duplicate","acc-1", 1000)
+        responses.append(results)
+
+    thread_list = [threading.Thread(target=try_aplly) for _ in range(threads)]
+
+    for i in thread_list:
+        i.start()
+
+    for i in thread_list:
+        i.join()
+
+    successes = [r for r in responses if r.applied is True]
+
+    assert len(successes) == 1
+    assert ledger.balance("acc-1") == 1000 
