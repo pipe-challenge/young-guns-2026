@@ -42,7 +42,11 @@ class CreditLedger:
 
     @contextmanager
     def _transaction(self):
-        conn = sqlite3.connect(self._database_path, timeout=DATABASE_TIMEOUT_SECONDS)
+        conn = sqlite3.connect(
+            self._database_path,
+            timeout=DATABASE_TIMEOUT_SECONDS,
+            isolation_level="IMMEDIATE",
+        )
         try:
             with conn:
                 yield conn
