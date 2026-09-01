@@ -55,6 +55,8 @@ class CreditLedger:
         account_id: str,
         amount_cents: int,
     ) -> CreditResult:
+        self._validate(event_id, account_id, amount_cents)
+
         with self._transaction() as conn:
             cursor = conn.execute(
                 "INSERT OR IGNORE INTO applied_events (event_id, account_id, amount_cents)"
@@ -93,3 +95,9 @@ class CreditLedger:
         ).fetchone()
 
         return row[0] if row else 0
+
+    def _validate(self, event_id, account_id, amount_cents):
+        if not event_id or not account_id:
+            raise InvalidCreditError("event_id e account_id não podem ser vazios")
+        if amount_cents <= 0:
+            raise InvalidCreditError("amount_cents deve ser maior que zero")
