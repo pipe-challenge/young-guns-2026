@@ -1,4 +1,5 @@
-from ledger import CreditLedger
+from ledger import CreditLedger, InvalidCreditError
+import pytest
 
 
 def test_applies_credit_once(ledger):
@@ -44,3 +45,23 @@ def test_duplicate_event_is_ignored_after_restart(database_path):
 
 def test_unknown_account_has_zero_balance(ledger):
     assert ledger.balance("acc-inexistente") == 0
+
+
+def test_invalid_credit_raises_error(ledger):
+    # Testa event_id vazio
+    with pytest.raises(InvalidCreditError):
+        ledger.apply_credit("", "acc-1", 1000)
+
+    # Testa account_id vazio
+    with pytest.raises(InvalidCreditError):
+        ledger.apply_credit("evt-1", "", 1000)
+
+    # Testa valor zero ou negativo
+    with pytest.raises(InvalidCreditError):
+        ledger.apply_credit("evt-1", "acc-1", 0)
+
+    with pytest.raises(InvalidCreditError):
+        ledger.apply_credit("evt-1", "acc-1", -500)
+
+    # Garante que o saldo não mudou para a conta
+    assert ledger.balance("acc-1") == 0

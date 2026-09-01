@@ -55,7 +55,8 @@ class CreditLedger:
         account_id: str,
         amount_cents: int,
     ) -> CreditResult:
-
+        if not event_id or not account_id or amount_cents <= 0:
+            raise InvalidCreditError("Dados do evento são inválidos")
         with self._transaction() as conn:
             insert_event = conn.execute(
                 "INSERT OR IGNORE INTO applied_events (event_id, account_id, amount_cents)"
