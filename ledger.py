@@ -8,9 +8,12 @@ import sqlite3
 from contextlib import contextmanager
 from dataclasses import dataclass
 
+# event_id é PRIMARY KEY: o próprio banco recusa o mesmo evento duas vezes.
+# Como a marca fica no arquivo, ela sobrevive a restart e vale para qualquer
+# instância ou processo que abra o mesmo ledger.db.
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS applied_events (
-    event_id     TEXT    NOT NULL,
+    event_id     TEXT    PRIMARY KEY,
     account_id   TEXT    NOT NULL,
     amount_cents INTEGER NOT NULL
 );
@@ -37,7 +40,6 @@ class CreditResult:
 class CreditLedger:
     def __init__(self, database_path: str):
         self._database_path = database_path
-        self._processed_event_ids: set[str] = set()
         with self._transaction() as conn:
             conn.executescript(SCHEMA)
 
@@ -58,10 +60,12 @@ class CreditLedger:
     ) -> CreditResult:
         _validate(event_id, account_id, amount_cents)
 
-        if event_id in self._processed_event_ids:
-            return CreditResult(applied=False, balance_cents=self.balance(account_id))
-
         with self._transaction() as conn:
+            if _already_applied(conn, event_id):
+                return CreditResult(
+                    applied=False, balance_cents=_balance(conn, account_id)
+                )
+
             conn.execute(
                 "INSERT INTO applied_events (event_id, account_id, amount_cents)"
                 " VALUES (?, ?, ?)",
@@ -78,18 +82,27 @@ class CreditLedger:
                 (amount_cents, account_id),
             )
 
-        self._processed_event_ids.add(event_id)
-
-        return CreditResult(applied=True, balance_cents=self.balance(account_id))
+            # Saldo lido dentro da mesma transação: é o saldo logo após este
+            # crédito, sem interferência de outro evento que chegue em seguida.
+            return CreditResult(applied=True, balance_cents=_balance(conn, account_id))
 
     def balance(self, account_id: str) -> int:
         with self._transaction() as conn:
-            row = conn.execute(
-                "SELECT balance_cents FROM accounts WHERE account_id = ?",
-                (account_id,),
-            ).fetchone()
+            return _balance(conn, account_id)
 
-        return row[0] if row else 0
+
+def _already_applied(conn: sqlite3.Connection, event_id: str) -> bool:
+    row = conn.execute(
+        "SELECT 1 FROM applied_events WHERE event_id = ?", (event_id,)
+    ).fetchone()
+    return row is not None
+
+
+def _balance(conn: sqlite3.Connection, account_id: str) -> int:
+    row = conn.execute(
+        "SELECT balance_cents FROM accounts WHERE account_id = ?", (account_id,)
+    ).fetchone()
+    return row[0] if row else 0
 
 
 def _validate(event_id: str, account_id: str, amount_cents: int) -> None:
