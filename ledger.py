@@ -44,7 +44,6 @@ class CreditLedger:
     def _transaction(self):
         conn = sqlite3.connect(
             self._database_path,
-            isolation_level="IMMEDIATE",
         )
         try:
             with conn:

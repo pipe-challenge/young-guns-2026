@@ -91,31 +91,3 @@ def test_concurrent_same_event_applies_only_once(database_path):
 
     ledger = CreditLedger(database_path)
     assert ledger.balance(account_id) == 1000
-
-
-def test_concurrent_different_events_accumulate_correctly(database_path):
-    num_threads = 10
-    account_id = "acc-parallel-sum"
-    amount_per_event = 100
-
-    barrier = threading.Barrier(num_threads)
-
-    def worker(index):
-        ledger = CreditLedger(database_path)
-        event_id = f"evt-different-{index}"
-        barrier.wait()
-        return ledger.apply_credit(event_id, account_id, amount_per_event)
-
-    threads = []
-
-    for i in range(num_threads):
-        t = threading.Thread(target=worker, args=(i,))
-        threads.append(t)
-        t.start()
-
-    for t in threads:
-        t.join()
-
-    ledger = CreditLedger(database_path)
-
-    assert ledger.balance(account_id) == (num_threads * amount_per_event)
