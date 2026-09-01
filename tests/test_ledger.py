@@ -1,5 +1,6 @@
-from ledger import CreditLedger
+import pytest
 import threading
+from ledger import CreditLedger, InvalidCreditError
 
 def test_applies_credit_once(ledger):
     result = ledger.apply_credit("evt-1", "acc-1", 1000)
@@ -67,3 +68,29 @@ def test_same_event_from_multiple_threads_credits_once(ledger):
 
     assert len(successes) == 1
     assert ledger.balance("acc-1") == 1000 
+
+@pytest.mark.parametrize(
+    "event_id, account_id, amount_cents",
+    [  
+        ("", "acc-1", 1000),
+        ("evt-1", "", 1000),
+        ("evt-1", "acc-1", 0),
+        ("evt-1", "acc-1", -100),
+        (None,"acc-1" , 1000),
+    ],
+)
+def test_invalid_credit_is_rejected(ledger, event_id, account_id, amount_cents):
+    with pytest.raises(InvalidCreditError):
+        ledger.apply_credit(event_id, account_id, amount_cents)
+    assert ledger.balance("acc-1") == 0
+
+def test_event_id_free_after_rejection(ledger):
+    with pytest.raises(InvalidCreditError):
+        ledger.apply_credit("evt-1", "acc-1", -100)
+
+    result = ledger.apply_credit("evt-1", "acc-1", 1000)
+
+    assert result.applied is True
+    assert ledger.balance("acc-1") == 1000
+
+    
