@@ -1,4 +1,6 @@
-from ledger import CreditLedger
+import threading
+
+from ledger import CreditLedger, CreditResult
 
 
 def test_applies_credit_once(ledger):
@@ -44,3 +46,26 @@ def test_duplicate_event_is_ignored_after_restart(database_path):
 
 def test_unknown_account_has_zero_balance(ledger):
     assert ledger.balance("acc-inexistente") == 0
+
+
+def test_concurrent_duplicate_threads_credit_once(ledger):
+    """Item 3 do README: mesmo event_id em várias threads => 1 crédito."""
+    threads = 8
+    barrier = threading.Barrier(threads)
+    results: list[CreditResult] = []
+    lock = threading.Lock()
+
+    def worker():
+        barrier.wait()  # maximiza a chance de corrida real
+        result = ledger.apply_credit("evt-dup", "acc-1", 1000)
+        with lock:
+            results.append(result)
+
+    runners = [threading.Thread(target=worker) for _ in range(threads)]
+    for t in runners:
+        t.start()
+    for t in runners:
+        t.join()
+
+    assert sum(1 for r in results if r.applied) == 1
+    assert ledger.balance("acc-1") == 1000
