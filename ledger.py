@@ -10,7 +10,7 @@ from dataclasses import dataclass
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS applied_events (
-    event_id     TEXT    NOT NULL,
+    event_id     TEXT    PRIMARY KEY,
     account_id   TEXT    NOT NULL,
     amount_cents INTEGER NOT NULL
 );
@@ -34,10 +34,19 @@ class CreditResult:
     balance_cents: int
 
 
+def _validate(event_id: str, account_id: str, amount_cents: int) -> None:
+    """Levanta InvalidCreditError se o evento não for válido."""
+    if not event_id:
+        raise InvalidCreditError("event_id é obrigatório")
+    if not account_id:
+        raise InvalidCreditError("account_id é obrigatório")
+    if amount_cents <= 0:
+        raise InvalidCreditError("amount_cents deve ser maior que zero")
+
+
 class CreditLedger:
     def __init__(self, database_path: str):
         self._database_path = database_path
-        self._processed_event_ids: set[str] = set()
         with self._transaction() as conn:
             conn.executescript(SCHEMA)
 
@@ -56,15 +65,20 @@ class CreditLedger:
         account_id: str,
         amount_cents: int,
     ) -> CreditResult:
-        if event_id in self._processed_event_ids:
-            return CreditResult(applied=False, balance_cents=self.balance(account_id))
+        _validate(event_id, account_id, amount_cents)
 
         with self._transaction() as conn:
-            conn.execute(
-                "INSERT INTO applied_events (event_id, account_id, amount_cents)"
-                " VALUES (?, ?, ?)",
-                (event_id, account_id, amount_cents),
-            )
+            try:
+                conn.execute(
+                    "INSERT INTO applied_events (event_id, account_id, amount_cents)"
+                    " VALUES (?, ?, ?)",
+                    (event_id, account_id, amount_cents),
+                )
+            except sqlite3.IntegrityError:
+                # event_id já existe: evento duplicado, não credita de novo.
+                conn.rollback()
+                return CreditResult(applied=False, balance_cents=self.balance(account_id))
+
             conn.execute(
                 "INSERT OR IGNORE INTO accounts (account_id, balance_cents)"
                 " VALUES (?, 0)",
@@ -75,8 +89,6 @@ class CreditLedger:
                 " WHERE account_id = ?",
                 (amount_cents, account_id),
             )
-
-        self._processed_event_ids.add(event_id)
 
         return CreditResult(applied=True, balance_cents=self.balance(account_id))
 
