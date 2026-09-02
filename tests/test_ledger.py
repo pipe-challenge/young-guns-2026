@@ -1,6 +1,8 @@
 import threading
 
-from ledger import CreditLedger
+import pytest
+
+from ledger import CreditLedger, InvalidCreditError
 
 
 def test_applies_credit_once(ledger):
@@ -78,3 +80,22 @@ def test_same_event_from_concurrent_instances_is_applied_once(database_path):
     assert [result.applied for result in results].count(True) == 1
     assert [result.applied for result in results].count(False) == 1
     assert first_worker.balance("acc-1") == 1000
+
+@pytest.mark.parametrize(
+    ("event_id", "account_id", "amount_cents"),
+    [
+        ("", "acc-1", 1000),
+        ("evt-invalid", "", 1000),
+        ("evt-invalid", "acc-1", 0),
+    ],
+)
+def test_invalid_credit_does_not_change_the_ledger(
+    ledger,
+    event_id,
+    account_id,
+    amount_cents,
+):
+    with pytest.raises(InvalidCreditError):
+        ledger.apply_credit(event_id, account_id, amount_cents)
+
+    assert ledger.balance("acc-1") == 0
