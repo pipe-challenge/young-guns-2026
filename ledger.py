@@ -34,6 +34,25 @@ class CreditResult:
     balance_cents: int
 
 
+def _validate(event_id: str, account_id: str, amount_cents: int) -> None:
+    """Valida antes de qualquer escrita.
+
+    O requisito diz que um evento recusado nao pode deixar rastro: nem mexer no
+    saldo, nem ocupar o event_id. Por isso a validacao roda fora da transacao,
+    antes de abrir conexao com o banco.
+    """
+    if not event_id:
+        raise InvalidCreditError("event_id nao pode ser vazio")
+
+    if not account_id:
+        raise InvalidCreditError("account_id nao pode ser vazio")
+
+    if amount_cents <= 0:
+        raise InvalidCreditError(
+            f"amount_cents deve ser maior que zero, recebido {amount_cents}"
+        )
+
+
 class CreditLedger:
     def __init__(self, database_path: str):
         self._database_path = database_path
@@ -55,6 +74,8 @@ class CreditLedger:
         account_id: str,
         amount_cents: int,
     ) -> CreditResult:
+        _validate(event_id, account_id, amount_cents)
+
         with self._transaction() as conn:
             # Quem decide se o evento é novo é a PRIMARY KEY de applied_events,
             # não um estado do processo: o INSERT de um event_id já aplicado é
