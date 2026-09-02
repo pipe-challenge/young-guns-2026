@@ -10,7 +10,7 @@ from dataclasses import dataclass
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS applied_events (
-    event_id     TEXT    NOT NULL,
+    event_id     TEXT    PRIMARY KEY,
     account_id   TEXT    NOT NULL,
     amount_cents INTEGER NOT NULL
 );
@@ -37,7 +37,6 @@ class CreditResult:
 class CreditLedger:
     def __init__(self, database_path: str):
         self._database_path = database_path
-        self._processed_event_ids: set[str] = set()
         with self._transaction() as conn:
             conn.executescript(SCHEMA)
 
@@ -56,35 +55,40 @@ class CreditLedger:
         account_id: str,
         amount_cents: int,
     ) -> CreditResult:
-        if event_id in self._processed_event_ids:
-            return CreditResult(applied=False, balance_cents=self.balance(account_id))
-
         with self._transaction() as conn:
-            conn.execute(
-                "INSERT INTO applied_events (event_id, account_id, amount_cents)"
-                " VALUES (?, ?, ?)",
-                (event_id, account_id, amount_cents),
-            )
-            conn.execute(
-                "INSERT OR IGNORE INTO accounts (account_id, balance_cents)"
-                " VALUES (?, 0)",
-                (account_id,),
-            )
-            conn.execute(
-                "UPDATE accounts SET balance_cents = balance_cents + ?"
-                " WHERE account_id = ?",
-                (amount_cents, account_id),
+            # Quem decide se o evento é novo é a PRIMARY KEY de applied_events,
+            # não um estado do processo: o INSERT de um event_id já aplicado é
+            # ignorado e rowcount volta 0. O banco é o único recurso comum a
+            # threads, processos e restarts, então a garantia mora nele.
+            applied = bool(
+                conn.execute(
+                    "INSERT OR IGNORE INTO applied_events"
+                    " (event_id, account_id, amount_cents) VALUES (?, ?, ?)",
+                    (event_id, account_id, amount_cents),
+                ).rowcount
             )
 
-        self._processed_event_ids.add(event_id)
+            if applied:
+                conn.execute(
+                    "INSERT INTO accounts (account_id, balance_cents) VALUES (?, ?)"
+                    " ON CONFLICT(account_id) DO UPDATE SET"
+                    " balance_cents = balance_cents + excluded.balance_cents",
+                    (account_id, amount_cents),
+                )
 
-        return CreditResult(applied=True, balance_cents=self.balance(account_id))
+            balance_cents = self._read_balance(conn, account_id)
+
+        return CreditResult(applied=applied, balance_cents=balance_cents)
 
     def balance(self, account_id: str) -> int:
         with self._transaction() as conn:
-            row = conn.execute(
-                "SELECT balance_cents FROM accounts WHERE account_id = ?",
-                (account_id,),
-            ).fetchone()
+            return self._read_balance(conn, account_id)
+
+    @staticmethod
+    def _read_balance(conn: sqlite3.Connection, account_id: str) -> int:
+        row = conn.execute(
+            "SELECT balance_cents FROM accounts WHERE account_id = ?",
+            (account_id,),
+        ).fetchone()
 
         return row[0] if row else 0
