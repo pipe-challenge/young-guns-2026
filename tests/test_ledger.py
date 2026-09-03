@@ -1,4 +1,6 @@
-from ledger import CreditLedger
+from ledger import CreditLedger, InvalidCreditError
+import threading
+import pytest
 
 
 def test_applies_credit_once(ledger):
@@ -44,3 +46,28 @@ def test_duplicate_event_is_ignored_after_restart(database_path):
 
 def test_unknown_account_has_zero_balance(ledger):
     assert ledger.balance("acc-inexistente") == 0
+
+
+def test_concurrent_duplicate_events_apply_once(ledger):
+    threads = []
+    results = []
+
+    def worker():
+        res = ledger.apply_credit("evt-concorrente", "acc-1", 1000)
+        results.append(res)
+
+    # dispara 10 threads tentando aplicar o mesmo evento
+    for _ in range(10):
+        thread = threading.Thread(target=worker)
+        threads.append(thread)
+        thread.start()
+
+    for thread in threads:
+        thread.join()
+
+    # verifica que apenas uma aplicação foi bem-sucedida
+    applied_count = sum(1 for result in results if result.applied)
+    
+    assert applied_count == 1
+    assert ledger.balance("acc-1") == 1000
+   
