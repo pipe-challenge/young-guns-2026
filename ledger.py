@@ -8,9 +8,10 @@ import sqlite3
 from contextlib import contextmanager
 from dataclasses import dataclass
 
+# event_id como primary key para tratar duplicidade
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS applied_events (
-    event_id     TEXT    NOT NULL,
+    event_id     TEXT    PRIMARY KEY,
     account_id   TEXT    NOT NULL,
     amount_cents INTEGER NOT NULL
 );
@@ -37,7 +38,7 @@ class CreditResult:
 class CreditLedger:
     def __init__(self, database_path: str):
         self._database_path = database_path
-        self._processed_event_ids: set[str] = set()
+        #self._processed_event_ids: set[str] = set()
         with self._transaction() as conn:
             conn.executescript(SCHEMA)
 
@@ -56,27 +57,29 @@ class CreditLedger:
         account_id: str,
         amount_cents: int,
     ) -> CreditResult:
-        if event_id in self._processed_event_ids:
+        # if event_id in self._processed_event_ids:
+        #     return CreditResult(applied=False, balance_cents=self.balance(account_id))
+
+        try:
+            with self._transaction() as conn:
+                conn.execute(
+                    "INSERT INTO applied_events (event_id, account_id, amount_cents)"
+                    " VALUES (?, ?, ?)",
+                    (event_id, account_id, amount_cents),
+                )
+                conn.execute(
+                    "INSERT OR IGNORE INTO accounts (account_id, balance_cents)"
+                    " VALUES (?, 0)",
+                    (account_id,),
+                )
+                conn.execute(
+                    "UPDATE accounts SET balance_cents = balance_cents + ?"
+                    " WHERE account_id = ?",
+                    (amount_cents, account_id),
+                )
+        
+        except sqlite3.IntegrityError:
             return CreditResult(applied=False, balance_cents=self.balance(account_id))
-
-        with self._transaction() as conn:
-            conn.execute(
-                "INSERT INTO applied_events (event_id, account_id, amount_cents)"
-                " VALUES (?, ?, ?)",
-                (event_id, account_id, amount_cents),
-            )
-            conn.execute(
-                "INSERT OR IGNORE INTO accounts (account_id, balance_cents)"
-                " VALUES (?, 0)",
-                (account_id,),
-            )
-            conn.execute(
-                "UPDATE accounts SET balance_cents = balance_cents + ?"
-                " WHERE account_id = ?",
-                (amount_cents, account_id),
-            )
-
-        self._processed_event_ids.add(event_id)
 
         return CreditResult(applied=True, balance_cents=self.balance(account_id))
 
