@@ -71,3 +71,25 @@ def test_concurrent_duplicate_events_apply_once(ledger):
     assert applied_count == 1
     assert ledger.balance("acc-1") == 1000
    
+
+def test_validation_rejects_invalid_inputs(ledger):
+    #valores negativos ou zero
+    with pytest.raises(InvalidCreditError):
+        ledger.apply_credit("evt-1", "acc-1", 0)
+    with pytest.raises(InvalidCreditError):
+        ledger.apply_credit("evt-2", "acc-1", -10)
+        
+    #strings vazias
+    with pytest.raises(InvalidCreditError):
+        ledger.apply_credit("", "acc-1", 100)
+    with pytest.raises(InvalidCreditError):
+        ledger.apply_credit("evt-3", "", 100)
+        
+    # saldo continua 0 após falhas
+    assert ledger.balance("acc-1") == 0
+
+    # teste de aplicação bem sucedida após falhas
+    result = ledger.apply_credit("evt-1", "acc-1", 500)
+    
+    assert result.applied is True
+    assert ledger.balance("acc-1") == 500
