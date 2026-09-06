@@ -1,3 +1,6 @@
+import threading
+from concurrent.futures import ThreadPoolExecutor
+
 from ledger import CreditLedger
 
 
@@ -44,3 +47,18 @@ def test_duplicate_event_is_ignored_after_restart(database_path):
 
 def test_unknown_account_has_zero_balance(ledger):
     assert ledger.balance("acc-inexistente") == 0
+
+
+def test_duplicate_event_is_applied_only_once_concurrently(ledger):
+    barrier = threading.Barrier(2)
+
+    def apply_credit():
+        barrier.wait()
+        return ledger.apply_credit("evt-1", "acc-1", 1000)
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        results = [executor.submit(apply_credit) for _ in range(2)]
+        results = [future.result() for future in results]
+
+    assert sorted(result.applied for result in results) == [False, True]
+    assert ledger.balance("acc-1") == 1000
