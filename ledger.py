@@ -10,7 +10,7 @@ from dataclasses import dataclass
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS applied_events (
-    event_id     TEXT    NOT NULL,
+    event_id     TEXT    PRIMARY KEY,
     account_id   TEXT    NOT NULL,
     amount_cents INTEGER NOT NULL
 );
@@ -37,7 +37,6 @@ class CreditResult:
 class CreditLedger:
     def __init__(self, database_path: str):
         self._database_path = database_path
-        self._processed_event_ids: set[str] = set()
         with self._transaction() as conn:
             conn.executescript(SCHEMA)
 
@@ -63,29 +62,29 @@ class CreditLedger:
         if amount_cents <= 0:
             raise InvalidCreditError("amount_cents precisa ser maior que zero")
 
-        if event_id in self._processed_event_ids:
-            return CreditResult(applied=False, balance_cents=self.balance(account_id))
-
         with self._transaction() as conn:
-            conn.execute(
-                "INSERT INTO applied_events (event_id, account_id, amount_cents)"
-                " VALUES (?, ?, ?)",
+            # O PRIMARY KEY de applied_events e o portao de idempotencia: so
+            # quem consegue gravar a linha credita. Vale entre threads, entre
+            # instancias e entre processos, porque quem arbitra e o banco.
+            inserted = conn.execute(
+                "INSERT OR IGNORE INTO applied_events"
+                " (event_id, account_id, amount_cents) VALUES (?, ?, ?)",
                 (event_id, account_id, amount_cents),
-            )
-            conn.execute(
-                "INSERT OR IGNORE INTO accounts (account_id, balance_cents)"
-                " VALUES (?, 0)",
-                (account_id,),
-            )
-            conn.execute(
-                "UPDATE accounts SET balance_cents = balance_cents + ?"
-                " WHERE account_id = ?",
-                (amount_cents, account_id),
-            )
+            ).rowcount
 
-        self._processed_event_ids.add(event_id)
+            if inserted:
+                conn.execute(
+                    "INSERT OR IGNORE INTO accounts (account_id, balance_cents)"
+                    " VALUES (?, 0)",
+                    (account_id,),
+                )
+                conn.execute(
+                    "UPDATE accounts SET balance_cents = balance_cents + ?"
+                    " WHERE account_id = ?",
+                    (amount_cents, account_id),
+                )
 
-        return CreditResult(applied=True, balance_cents=self.balance(account_id))
+        return CreditResult(applied=bool(inserted), balance_cents=self.balance(account_id))
 
     def balance(self, account_id: str) -> int:
         with self._transaction() as conn:
