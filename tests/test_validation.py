@@ -12,6 +12,9 @@ from ledger import InvalidCreditError
         ("evt-1", "", 1000),
         ("evt-1", "acc-1", 0),
         ("evt-1", "acc-1", -500),
+        ("evt-1", "acc-1", "1000"),
+        ("evt-1", "acc-1", 10.5),
+        ("evt-1", "acc-1", True),
     ],
 )
 def test_invalid_event_is_rejected(ledger, event_id, account_id, amount_cents):
