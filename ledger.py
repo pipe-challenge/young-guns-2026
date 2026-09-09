@@ -84,13 +84,23 @@ class CreditLedger:
                     (amount_cents, account_id),
                 )
 
-        return CreditResult(applied=bool(inserted), balance_cents=self.balance(account_id))
+            # Saldo lido na mesma transacao da escrita: o valor devolvido
+            # e o saldo consistente com este credito, nao um snapshot
+            # tirado numa conexao nova depois do commit.
+            return CreditResult(
+                applied=bool(inserted),
+                balance_cents=self._balance(conn, account_id),
+            )
 
     def balance(self, account_id: str) -> int:
         with self._transaction() as conn:
-            row = conn.execute(
-                "SELECT balance_cents FROM accounts WHERE account_id = ?",
-                (account_id,),
-            ).fetchone()
+            return self._balance(conn, account_id)
+
+    @staticmethod
+    def _balance(conn: sqlite3.Connection, account_id: str) -> int:
+        row = conn.execute(
+            "SELECT balance_cents FROM accounts WHERE account_id = ?",
+            (account_id,),
+        ).fetchone()
 
         return row[0] if row else 0
