@@ -58,6 +58,8 @@ class CreditLedger:
     ) -> CreditResult:
         if not event_id or not account_id:
             raise InvalidCreditError("event_id e account_id não podem ser vazios")
+        if type(amount_cents) is not int:
+            raise InvalidCreditError("amount_cents precisa ser um inteiro")
         if amount_cents <= 0:
             raise InvalidCreditError("amount_cents precisa ser maior que zero")
 
