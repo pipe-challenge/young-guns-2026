@@ -1,4 +1,8 @@
-from ledger import CreditLedger
+import threading
+
+import pytest
+
+from ledger import CreditLedger, InvalidCreditError
 
 
 def test_applies_credit_once(ledger):
@@ -44,3 +48,54 @@ def test_duplicate_event_is_ignored_after_restart(database_path):
 
 def test_unknown_account_has_zero_balance(ledger):
     assert ledger.balance("acc-inexistente") == 0
+
+def test_same_event_from_concurrent_instances_is_applied_once(database_path):
+    first_worker = CreditLedger(database_path)
+    second_worker = CreditLedger(database_path)
+    start_together = threading.Barrier(2)
+    results = []
+    errors = []
+
+    def apply_in_worker(worker):
+        try:
+            start_together.wait()
+            results.append(
+                worker.apply_credit("evt-concurrent", "acc-1", 1000)
+            )
+        except BaseException as error:
+            errors.append(error)
+
+    threads = [
+        threading.Thread(target=apply_in_worker, args=(first_worker,)),
+        threading.Thread(target=apply_in_worker, args=(second_worker,)),
+    ]
+
+    for thread in threads:
+        thread.start()
+
+    for thread in threads:
+        thread.join()
+
+    assert errors == []
+    assert [result.applied for result in results].count(True) == 1
+    assert [result.applied for result in results].count(False) == 1
+    assert first_worker.balance("acc-1") == 1000
+
+@pytest.mark.parametrize(
+    ("event_id", "account_id", "amount_cents"),
+    [
+        ("", "acc-1", 1000),
+        ("evt-invalid", "", 1000),
+        ("evt-invalid", "acc-1", 0),
+    ],
+)
+def test_invalid_credit_does_not_change_the_ledger(
+    ledger,
+    event_id,
+    account_id,
+    amount_cents,
+):
+    with pytest.raises(InvalidCreditError):
+        ledger.apply_credit(event_id, account_id, amount_cents)
+
+    assert ledger.balance("acc-1") == 0
