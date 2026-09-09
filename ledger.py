@@ -56,6 +56,11 @@ class CreditLedger:
         account_id: str,
         amount_cents: int,
     ) -> CreditResult:
+        if not event_id or not account_id:
+            raise InvalidCreditError("event_id e account_id não podem ser vazios")
+        if amount_cents <= 0:
+            raise InvalidCreditError("amount_cents precisa ser maior que zero")
+
         if event_id in self._processed_event_ids:
             return CreditResult(applied=False, balance_cents=self.balance(account_id))
 
