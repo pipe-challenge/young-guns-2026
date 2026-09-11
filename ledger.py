@@ -38,8 +38,24 @@ class CreditResult:
 class CreditLedger:
     def __init__(self, database_path: str):
         self._database_path = database_path
-        with self._transaction(begin_immediate=True) as conn:
+        self._init_database()
+
+    def _init_database(self) -> None:
+        conn = sqlite3.connect(
+            self._database_path,
+            timeout=DATABASE_TIMEOUT_SECONDS,
+        )
+        try:
+            conn.execute(f"PRAGMA busy_timeout = {SQLITE_BUSY_TIMEOUT_MS}")
+            mode = conn.execute("PRAGMA journal_mode").fetchone()[0]
+            if mode.lower() != "wal":
+                try:
+                    conn.execute("PRAGMA journal_mode = WAL")
+                except sqlite3.OperationalError:
+                    pass
             conn.executescript(SCHEMA)
+        finally:
+            conn.close()
 
     @contextmanager
     def _transaction(self, *, begin_immediate: bool = False):
@@ -49,7 +65,6 @@ class CreditLedger:
         )
         try:
             conn.execute(f"PRAGMA busy_timeout = {SQLITE_BUSY_TIMEOUT_MS}")
-            conn.execute("PRAGMA journal_mode = WAL")
             if begin_immediate:
                 conn.execute("BEGIN IMMEDIATE")
             yield conn

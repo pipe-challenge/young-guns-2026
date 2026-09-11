@@ -1,5 +1,6 @@
 import multiprocessing
 import sqlite3
+import threading
 
 import pytest
 
@@ -94,3 +95,27 @@ def test_concurrent_duplicate_event_across_processes(database_path):
 
     with sqlite3.connect(database_path) as connection:
         assert connection.execute("SELECT COUNT(*) FROM applied_events").fetchone()[0] == 1
+
+
+def test_concurrent_duplicate_events_in_threads(ledger):
+    thread_count = 10
+    barrier = threading.Barrier(thread_count)
+    results = []
+
+    def worker():
+        barrier.wait()
+        res = ledger.apply_credit("evt-concurrent-thread", "acc-thread", 1000)
+        results.append(res)
+
+    threads = [threading.Thread(target=worker) for _ in range(thread_count)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+    applied_count = sum(1 for r in results if r.applied)
+    ignored_count = sum(1 for r in results if not r.applied)
+
+    assert applied_count == 1
+    assert ignored_count == thread_count - 1
+    assert ledger.balance("acc-thread") == 1000
