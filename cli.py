@@ -11,10 +11,16 @@ def main() -> int:
         return 1
 
     event_id, account_id, raw_amount = sys.argv[1:4]
-    ledger = CreditLedger(DATABASE_PATH)
 
     try:
-        result = ledger.apply_credit(event_id, account_id, int(raw_amount))
+        amount_cents = int(raw_amount)
+    except ValueError:
+        print("amount_cents deve ser um inteiro")
+        return 1
+
+    ledger = CreditLedger(DATABASE_PATH)
+    try:
+        result = ledger.apply_credit(event_id, account_id, amount_cents)
     except InvalidCreditError as exc:
         print(f"Evento inválido: {exc}")
         return 2
